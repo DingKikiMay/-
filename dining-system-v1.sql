@@ -1,12 +1,15 @@
+-- 为了保证主键uuid类型生成的原子性，调用pgcrypto来自动生成uuid
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 -- 1. USERS
 CREATE TABLE users (
-    uid UUID PRIMARY KEY,
+    uid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     uname VARCHAR(50) NOT NULL
 );
 
 -- 2. INGREDIENTS
 CREATE TABLE ingredients (
-    iid UUID PRIMARY KEY,
+    iid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     iname VARCHAR(50) NOT NULL,
     energy NUMERIC(10,2),
     protein NUMERIC(10,2),
@@ -17,7 +20,7 @@ CREATE TABLE ingredients (
 
 -- 3. DISHES
 CREATE TABLE dishes (
-    did UUID PRIMARY KEY,
+    did UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     dname VARCHAR(50) NOT NULL,
     price NUMERIC(10,2)
 );
@@ -35,7 +38,7 @@ CREATE TABLE dishes_ingredients (
 
 -- 5. ORDERS
 CREATE TABLE orders (
-    oid UUID PRIMARY KEY,
+    oid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     uid UUID NOT NULL,
     odate DATE NOT NULL,
     otime TIME NOT NULL,
@@ -49,7 +52,7 @@ CREATE TABLE orders (
 
 -- 6. ORDERS_DISHES（订单项）
 CREATE TABLE orders_dishes (
-    o_dno UUID PRIMARY KEY,
+    o_dno UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     oid UUID NOT NULL,
     did UUID NOT NULL,
     qty INT NOT NULL CHECK (qty > 0),
@@ -61,7 +64,7 @@ CREATE TABLE orders_dishes (
 
 -- 7. PREPARATIONS（备菜表）
 CREATE TABLE preparations (
-    pid UUID PRIMARY KEY,
+    pid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     pdate DATE NOT NULL,
     iid UUID,
     required_g NUMERIC(14,2) NOT NULL,

@@ -1,0 +1,135 @@
+"""
+订单业务逻辑层
+作用：实现订单相关的业务规则，调用DAO完成数据库操作
+原理：处理复杂的业务逻辑，如生成二维码、计算总价等
+"""
+from typing import Dict, Any, List
+from uuid import UUID, uuid4
+from datetime import date, time
+from backend.dao.order_dao import OrderDAO
+from backend.dao.dish_dao import DishDAO
+from backend.dao.user_dao import UserDAO
+from backend.utils.qr_generator import generate_qr_code
+from backend.database import get_db_transaction
+
+class OrderService:
+    """订单服务类"""
+    
+    @staticmethod
+    def create_order(uid: UUID, odate: date, otime: time, items: List[Dict]) -> Dict[str, Any]:
+        """
+        创建订单（业务逻辑）
+        步骤：
+        1. 验证用户存在
+        2. 验证所有菜品存在并计算总价
+        3. 创建订单记录（事务内）
+        4. 创建订单项记录（事务内）
+        5. 生成取餐二维码
+        6. 更新订单的二维码字段（事务内）
+        
+        返回：完整的订单信息
+        """
+
+        # 事务管理：所有数据库修改操作在同一事务中，保证原子性
+        with get_db_transaction() as conn:
+            # 步骤1 - 验证用户存在
+            user = UserDAO.get_user_by_id(uid)
+            if not user:
+                raise ValueError("用户不存在")
+            
+            # 步骤2 - 验证所有菜品存在并计算总价
+            total_price = 0.0
+            for item in items:
+                dish = DishDAO.get_dish_by_id(item['did'])
+                if not dish:
+                    raise ValueError(f"菜品 {item['did']} 不存在")
+                # 计算总价
+                total_price += dish['price'] * item['qty']
+            
+            # 步骤3 - 创建订单（使用事务连接）
+            oid = OrderDAO.create_order(conn, uid, odate, otime, status="pending")
+            
+            # 步骤4 - 创建订单项（使用同一事务连接）
+            for item in items:
+                OrderDAO.create_order_item(
+                    conn,
+                    oid=oid,
+                    did=item['did'],
+                    qty=item['qty'],
+                    note=item.get('note')
+                )
+            
+            # 步骤5 - 生成二维码
+            # 使用UUID作为二维码标识存储到数据库
+            # 实际应用中可以使用generate_qr_code(oid)生成base64编码的图片
+            qr_code_uuid = uuid4()
+            
+            # 步骤6 - 更新订单的二维码字段（使用同一事务连接）
+            OrderDAO.update_pickup_qr(conn, oid, qr_code_uuid)
+            
+            # 返回完整订单信息（事务内查询，使用同一连接）
+            order = OrderDAO.get_order_by_id(oid, conn)
+            if not order:
+                raise ValueError("订单创建失败")
+            order['items'] = OrderDAO.get_order_items(oid)
+            order['total_price'] = total_price
+            
+            return order
+    
+    @staticmethod
+    def get_order_detail(oid: UUID) -> Dict[str, Any]:
+        """
+        获取订单详情（包含订单项）
+        """
+        
+        order = OrderDAO.get_order_by_id(oid)
+        if not order:
+            raise ValueError("订单不存在")
+        
+        # 获取订单项
+        items = OrderDAO.get_order_items(oid)
+        order['items'] = items
+        
+        return order
+    
+    @staticmethod
+    def update_order_status(oid: UUID, new_status: str) -> bool:
+        """
+        更新订单状态（使用乐观锁防止并发冲突）
+        """
+        # 事务管理
+        with get_db_transaction() as conn:
+            # 获取当前订单信息（使用同一连接）
+            order = OrderDAO.get_order_by_id(oid, conn)
+            if not order:
+                raise ValueError("订单不存在")
+            
+            # 验证状态转换是否合法
+            valid_transitions = {
+                'pending': ['confirmed', 'cancelled'],
+                'confirmed': ['served', 'cancelled'],
+                'served': [],
+                'cancelled': []
+            }
+            
+            current_status = order['status']
+            if new_status not in valid_transitions.get(current_status, []):
+                raise ValueError(f"不能从 {current_status} 状态转换到 {new_status}")
+            
+            # 使用乐观锁更新
+            success = OrderDAO.update_order_status(conn, oid, new_status, order['orders_version'])
+            if not success:
+                raise ValueError("订单状态更新失败，可能已被其他请求修改")
+            return success
+    
+    @staticmethod
+    def get_user_orders(uid: UUID) -> List[Dict[str, Any]]:
+        """
+        获取用户的所有订单
+        """
+        orders = OrderDAO.get_orders_by_user(uid)
+        # 为每个订单添加订单项
+        for order in orders:
+            order['items'] = OrderDAO.get_order_items(order['oid'])
+        return orders
+
