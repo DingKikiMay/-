@@ -5,8 +5,10 @@ FastAPI应用主入口
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+# 导入数据库模块以注册 UUID 适配器
+import backend.database
 from backend.database import init_db_pool, close_db_pool
-from backend.routes import users, dishes, orders, nutrition
+from backend.routes import users, dishes, orders, nutrition, auth
 
 # 创建FastAPI应用实例
 app = FastAPI(
@@ -42,6 +44,7 @@ async def shutdown_event():
 
 
 # 注册路由（将URL路径映射到处理函数）
+app.include_router(auth.router, prefix="/api/auth", tags=["认证"])
 app.include_router(users.router, prefix="/api/users", tags=["用户"])
 app.include_router(dishes.router, prefix="/api/dishes", tags=["菜品"])
 app.include_router(orders.router, prefix="/api/orders", tags=["订单"])

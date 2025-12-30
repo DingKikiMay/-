@@ -43,10 +43,38 @@ async def create_user(user: UserCreate):
     POST /api/users/
     """
     try:
+        # 验证用户名是否已存在
+        existing_user = UserDAO.get_user_by_username(user.username)
+        if existing_user:
+            raise HTTPException(status_code=400, detail="用户名已存在")
+        
+        # 验证角色
+        if user.role not in ['admin', 'student']:
+            raise HTTPException(status_code=400, detail="角色必须是 'admin' 或 'student'")
+        
         with get_db_transaction() as conn:
-            UserDAO.create_user(conn, user.uid, user.uname)
-            # 返回创建的用户
-            return UserDAO.get_user_by_id(user.uid)
+            # 如果没有提供 uid，会自动生成
+            created_uid = UserDAO.create_user(
+                conn, 
+                uname=user.uname,
+                username=user.username,
+                password=user.password,
+                role=user.role,
+                uid=user.uid
+            )
+            # 在事务内查询创建的用户（使用事务连接）
+            created_user = UserDAO.get_user_by_username_in_transaction(conn, user.username)
+            if not created_user:
+                raise HTTPException(status_code=500, detail="用户创建失败，无法获取创建的用户信息")
+            # 返回用户信息（不包含密码）
+            return {
+                "uid": created_user["uid"],
+                "uname": created_user["uname"],
+                "username": created_user["username"],
+                "role": created_user["role"]
+            }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"创建用户失败: {str(e)}")
 

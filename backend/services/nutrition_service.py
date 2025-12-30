@@ -118,4 +118,149 @@ class NutritionService:
             "total_nutrition": total_nutrition,
             "nrv_percentages": nrv_percentages
         }
+    
+    @staticmethod
+    def analyze_user_daily_nutrition(uid: UUID, target_date: str = None) -> Dict[str, Any]:
+        """
+        分析用户某一天的营养摄入
+        返回该用户当天所有订单的营养成分总和
+        
+        参数：
+        uid - 用户ID
+        target_date - 目标日期（YYYY-MM-DD格式），如果为None则使用今天
+        
+        返回格式：
+        {
+            "uid": "...",
+            "date": "2024-01-01",
+            "total_nutrition": {
+                "energy": 2000.0,
+                "protein": 60.0,
+                ...
+            },
+            "nrv_percentages": {
+                "energy": 100.0,
+                ...
+            },
+            "meals": [
+                {
+                    "meal_slot": "lunch",
+                    "orders": [...],
+                    "nutrition": {...}
+                },
+                {
+                    "meal_slot": "dinner",
+                    "orders": [...],
+                    "nutrition": {...}
+                }
+            ]
+        }
+        """
+        from datetime import date
+        from backend.dao.order_dao import OrderDAO
+        
+        # 解析日期
+        if target_date:
+            if isinstance(target_date, str):
+                target = date.fromisoformat(target_date)
+            elif isinstance(target_date, date):
+                target = target_date
+            else:
+                target = date.today()
+        else:
+            target = date.today()
+        
+        # 获取用户当天的所有订单
+        orders = OrderDAO.get_orders_by_user_and_date(uid, target)
+        
+        # 初始化营养成分累加器
+        total_nutrition = {
+            "energy": 0.0,
+            "protein": 0.0,
+            "fat": 0.0,
+            "carbohydrates": 0.0,
+            "sodium": 0.0
+        }
+        
+        # 按餐次分组
+        meals_data = {
+            "lunch": {"orders": [], "nutrition": {"energy": 0.0, "protein": 0.0, "fat": 0.0, "carbohydrates": 0.0, "sodium": 0.0}},
+            "dinner": {"orders": [], "nutrition": {"energy": 0.0, "protein": 0.0, "fat": 0.0, "carbohydrates": 0.0, "sodium": 0.0}}
+        }
+        
+        # 分析每个订单
+        for order in orders:
+            oid = order["oid"]
+            meal_slot = order["meal_slot"]
+            
+            # 分析订单营养
+            order_nutrition = NutritionService.analyze_order_nutrition(oid)
+            order_nut = order_nutrition["total_nutrition"]
+            
+            # 累加到总营养
+            for key in total_nutrition:
+                total_nutrition[key] += order_nut[key]
+            
+            # 累加到餐次营养
+            for key in meals_data[meal_slot]["nutrition"]:
+                meals_data[meal_slot]["nutrition"][key] += order_nut[key]
+            
+            # 添加到餐次订单列表
+            meals_data[meal_slot]["orders"].append({
+                "oid": str(oid),
+                "status": order["status"],
+                "nutrition": order_nut
+            })
+        
+        # 查询NRV值并计算占比
+        nrv_values = NRVDAO.get_all_nrv()
+        nrv_percentages = {}
+        nutrient_mapping = {
+            "energy": "energy",
+            "protein": "protein",
+            "fat": "fat",
+            "carbohydrates": "carbohydrates",
+            "sodium": "sodium"
+        }
+        
+        for key, nrv_key in nutrient_mapping.items():
+            nrv_value = nrv_values.get(nrv_key, 0)
+            if nrv_value > 0:
+                percentage = (total_nutrition[key] / nrv_value) * 100
+                nrv_percentages[key] = round(percentage, 2)
+            else:
+                nrv_percentages[key] = 0.0
+        
+        # 计算各餐次的NRV占比
+        for meal_slot in ["lunch", "dinner"]:
+            meal_nrv = {}
+            for key, nrv_key in nutrient_mapping.items():
+                nrv_value = nrv_values.get(nrv_key, 0)
+                if nrv_value > 0:
+                    percentage = (meals_data[meal_slot]["nutrition"][key] / nrv_value) * 100
+                    meal_nrv[key] = round(percentage, 2)
+                else:
+                    meal_nrv[key] = 0.0
+            meals_data[meal_slot]["nrv_percentages"] = meal_nrv
+        
+        return {
+            "uid": str(uid),
+            "date": target.isoformat(),
+            "total_nutrition": total_nutrition,
+            "nrv_percentages": nrv_percentages,
+            "meals": [
+                {
+                    "meal_slot": "lunch",
+                    "orders": meals_data["lunch"]["orders"],
+                    "nutrition": meals_data["lunch"]["nutrition"],
+                    "nrv_percentages": meals_data["lunch"]["nrv_percentages"]
+                },
+                {
+                    "meal_slot": "dinner",
+                    "orders": meals_data["dinner"]["orders"],
+                    "nutrition": meals_data["dinner"]["nutrition"],
+                    "nrv_percentages": meals_data["dinner"]["nrv_percentages"]
+                }
+            ]
+        }
 

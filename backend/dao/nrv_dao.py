@@ -17,10 +17,9 @@ class NRVDAO:
         返回：NRV值，如果不存在返回None
         """
         with get_db_cursor() as cursor:
-            # TODO: 查询NRV值
-            # SQL: SELECT nrv_value FROM nrv WHERE nutrient = %s
+            # 查询NRV值（表名是 nrv_standard）
             cursor.execute(
-                "SELECT nrv_value FROM nrv WHERE nutrient = %s",
+                "SELECT nrv_value FROM nrv_standard WHERE nutrient = %s",
                 (nutrient,)
             )
             result = cursor.fetchone()
@@ -36,8 +35,8 @@ class NRVDAO:
         返回格式：{"energy": 8400.0, "protein": 60.0, ...}
         """
         with get_db_cursor() as cursor:
-            # TODO: 查询所有NRV值
-            cursor.execute("SELECT nutrient, nrv_value FROM nrv")
+            # 查询所有NRV值（表名是 nrv_standard）
+            cursor.execute("SELECT nutrient, nrv_value FROM nrv_standard")
             results = cursor.fetchall()
             
             return {

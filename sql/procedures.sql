@@ -3,9 +3,10 @@
 -- 原理：将复杂逻辑封装在数据库中，减少网络传输
 
 -- 示例1：计算菜品的总营养成分
--- TODO: 实现存储过程
+-- 注意：cafeteria-v2.sql中已有recalculate_dish_nrv()函数用于计算NRV百分比
+-- 此函数用于返回营养成分的绝对值（与recalculate_dish_nrv功能不同，不冲突）
 -- 输入：菜品ID (did)
--- 输出：能量、蛋白质、脂肪、碳水化合物、钠的总量
+-- 输出：能量、蛋白质、脂肪、碳水化合物、钠的总量（绝对值）
 
 CREATE OR REPLACE FUNCTION calculate_dish_nutrition(p_did UUID)
 RETURNS TABLE (
@@ -18,11 +19,11 @@ RETURNS TABLE (
 BEGIN
     RETURN QUERY
     SELECT 
-        SUM(i.energy * di.weight / 100) AS total_energy,
-        SUM(i.protein * di.weight / 100) AS total_protein,
-        SUM(i.fat * di.weight / 100) AS total_fat,
-        SUM(i.carbohydrates * di.weight / 100) AS total_carbohydrates,
-        SUM(i.sodium * di.weight / 100) AS total_sodium
+        COALESCE(SUM(i.energy * di.weight / 100), 0) AS total_energy,
+        COALESCE(SUM(i.protein * di.weight / 100), 0) AS total_protein,
+        COALESCE(SUM(i.fat * di.weight / 100), 0) AS total_fat,
+        COALESCE(SUM(i.carbohydrates * di.weight / 100), 0) AS total_carbohydrates,
+        COALESCE(SUM(i.sodium * di.weight / 100), 0) AS total_sodium
     FROM dishes_ingredients di
     JOIN ingredients i ON di.iid = i.iid
     WHERE di.did = p_did;
@@ -33,9 +34,9 @@ $$ LANGUAGE plpgsql;
 -- cursor.execute("SELECT * FROM calculate_dish_nutrition(%s)", (did,))
 
 -- 示例2：计算订单的总营养成分
--- TODO: 实现存储过程
 -- 输入：订单ID (oid)
--- 输出：订单中所有菜品的总营养成分
+-- 输出：订单中所有菜品的总营养成分（考虑数量）
+-- 已适配新版数据库结构
 
 CREATE OR REPLACE FUNCTION calculate_order_nutrition(p_oid UUID)
 RETURNS TABLE (
@@ -48,11 +49,11 @@ RETURNS TABLE (
 BEGIN
     RETURN QUERY
     SELECT 
-        SUM(nut.energy * od.qty) AS total_energy,
-        SUM(nut.protein * od.qty) AS total_protein,
-        SUM(nut.fat * od.qty) AS total_fat,
-        SUM(nut.carbohydrates * od.qty) AS total_carbohydrates,
-        SUM(nut.sodium * od.qty) AS total_sodium
+        COALESCE(SUM(nut.total_energy * od.qty), 0) AS total_energy,
+        COALESCE(SUM(nut.total_protein * od.qty), 0) AS total_protein,
+        COALESCE(SUM(nut.total_fat * od.qty), 0) AS total_fat,
+        COALESCE(SUM(nut.total_carbohydrates * od.qty), 0) AS total_carbohydrates,
+        COALESCE(SUM(nut.total_sodium * od.qty), 0) AS total_sodium
     FROM orders_dishes od
     CROSS JOIN LATERAL calculate_dish_nutrition(od.did) AS nut
     WHERE od.oid = p_oid;
@@ -60,9 +61,9 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- 示例3：生成未来N天的备料清单
--- TODO: 实现存储过程
 -- 输入：起始日期、天数
 -- 输出：每个食材的总需求量
+-- 已适配新版数据库结构（使用meal_slot，排除已取消订单）
 
 CREATE OR REPLACE FUNCTION generate_preparation_list(
     p_start_date DATE,
@@ -78,7 +79,7 @@ BEGIN
     SELECT 
         i.iid,
         i.iname,
-        SUM(di.weight * od.qty) AS total_required_g
+        COALESCE(SUM(di.weight * od.qty), 0) AS total_required_g
     FROM orders o
     JOIN orders_dishes od ON o.oid = od.oid
     JOIN dishes_ingredients di ON od.did = di.did
@@ -86,7 +87,8 @@ BEGIN
     WHERE o.odate >= p_start_date 
       AND o.odate < p_start_date + INTERVAL '1 day' * p_days
       AND o.status != 'cancelled'
-    GROUP BY i.iid, i.iname;
+    GROUP BY i.iid, i.iname
+    ORDER BY total_required_g DESC;
 END;
 $$ LANGUAGE plpgsql;
 

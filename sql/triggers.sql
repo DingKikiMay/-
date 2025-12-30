@@ -3,29 +3,51 @@
 -- 原理：当特定事件（INSERT/UPDATE/DELETE）发生时，自动执行触发器中的SQL
 
 -- 示例1：订单创建时自动更新备料表
--- TODO: 实现触发器逻辑
 -- 当orders_dishes表插入新记录时，自动计算并更新preparations表
+-- 已适配新版数据库结构（使用meal_slot，排除已取消订单）
 
 CREATE OR REPLACE FUNCTION update_preparation_on_order()
 RETURNS TRIGGER AS $$
+DECLARE
+    v_odate DATE;
+    v_status VARCHAR(10);
+    v_iid UUID;
+    v_weight NUMERIC;
+    v_required_g NUMERIC;
 BEGIN
-    -- TODO: 根据订单项中的菜品，查询菜品包含的食材
-    -- 根据食材和数量，计算所需食材重量
-    -- 更新或插入preparations表
+    -- 1. 查询订单日期和状态
+    SELECT o.odate, o.status INTO v_odate, v_status
+    FROM orders o
+    WHERE o.oid = NEW.oid;
     
-    -- 伪代码：
-    -- 1. 查询订单日期：SELECT odate FROM orders WHERE oid = NEW.oid
-    -- 2. 查询菜品食材：SELECT iid, weight FROM dishes_ingredients WHERE did = NEW.did
-    -- 3. 计算所需重量：weight * NEW.qty
-    -- 4. INSERT INTO preparations (pdate, iid, required_g) VALUES (...)
-    --    或 UPDATE preparations SET required_g = required_g + ... WHERE ...
+    -- 只处理非取消状态的订单
+    IF v_status = 'cancelled' THEN
+        RETURN NEW;
+    END IF;
+    
+    -- 2. 遍历菜品包含的食材
+    FOR v_iid, v_weight IN
+        SELECT di.iid, di.weight
+        FROM dishes_ingredients di
+        WHERE di.did = NEW.did
+    LOOP
+        -- 3. 计算所需重量：食材重量 * 订单项数量
+        v_required_g := v_weight * NEW.qty;
+        
+        -- 4. 更新或插入preparations表
+        INSERT INTO preparations (pdate, iid, required_g)
+        VALUES (v_odate, v_iid, v_required_g)
+        ON CONFLICT (pdate, iid)
+        DO UPDATE SET
+            required_g = preparations.required_g + v_required_g;
+    END LOOP;
     
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
--- 创建触发器
--- TODO: 在orders_dishes表上创建触发器
+-- 创建触发器（可选，如果需要自动更新备料表）
+-- 注意：如果不需要自动更新，可以注释掉
 -- CREATE TRIGGER trigger_update_preparation
 --     AFTER INSERT ON orders_dishes
 --     FOR EACH ROW

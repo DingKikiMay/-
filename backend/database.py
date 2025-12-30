@@ -5,9 +5,13 @@
 """
 import psycopg2
 from psycopg2 import pool
+from psycopg2.extras import register_uuid
 from contextlib import contextmanager
 from typing import Generator, Optional
 from backend.config import settings
+
+# 注册 UUID 适配器，使 psycopg2 能够处理 Python UUID 对象
+register_uuid()
 
 
 # 全局连接池（单例模式）

@@ -2,23 +2,32 @@
 菜品API路由
 作用：提供菜品相关的API接口
 """
-from fastapi import APIRouter, HTTPException
-from typing import List
+from fastapi import APIRouter, HTTPException, Depends, Query
+from typing import List, Optional
 from uuid import UUID
 from backend.dao.dish_dao import DishDAO
 from backend.schemas.dish_schema import DishResponse, DishCreate
+from backend.middleware.auth import get_current_user
 
 router = APIRouter()
 
 
 @router.get("/", response_model=List[DishResponse])
-async def get_dishes():
+async def get_dishes(
+    available_only: Optional[bool] = Query(False, description="是否只返回已上架的菜品"),
+    current_user: dict = Depends(get_current_user)
+):
     """
     获取菜品列表
-    GET /api/dishes/
+    GET /api/dishes/?available_only=true
+    学生默认只看到已上架的菜品，管理员可以看到所有菜品
     """
     try:
-        dishes = DishDAO.get_all_dishes()
+        # 学生默认只看到已上架的菜品
+        if current_user["role"] == "student":
+            available_only = True
+        
+        dishes = DishDAO.get_all_dishes(available_only=available_only)
         return dishes
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取菜品列表失败: {str(e)}")
@@ -37,25 +46,67 @@ async def get_dish(did: UUID):
 
 
 @router.post("/", response_model=DishResponse, status_code=201)
-async def create_dish(dish: DishCreate):
+async def create_dish(
+    dish: DishCreate,
+    current_user: dict = Depends(get_current_user)
+):
     """
     创建菜品（管理员功能）
     POST /api/dishes/
     """
+    from backend.middleware.auth import require_admin
+    require_admin(current_user)
+    
     try:
         from backend.database import get_db_transaction
         
-        # 检查菜品是否已存在
-        existing = DishDAO.get_dish_by_id(dish.did)
-        if existing:
-            raise HTTPException(status_code=400, detail="菜品ID已存在")
+        # 如果提供了 did，检查菜品是否已存在
+        if dish.did:
+            existing = DishDAO.get_dish_by_id(dish.did)
+            if existing:
+                raise HTTPException(status_code=400, detail="菜品ID已存在")
         
         with get_db_transaction() as conn:
-            # 创建菜品（create_dish会返回创建的菜品信息）
-            created_dish = DishDAO.create_dish(conn, dish.did, dish.dname, dish.price)
+            # 创建菜品（如果没有提供 did，会自动生成）
+            created_dish = DishDAO.create_dish(conn, dish.dname, dish.price, available=True, did=dish.did)
             return created_dish
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"创建菜品失败: {str(e)}")
+
+
+@router.put("/{did}/availability")
+async def update_dish_availability(
+    did: UUID,
+    available: bool,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    更新菜品上架/下架状态（管理员功能）
+    PUT /api/dishes/{did}/availability?available=true
+    """
+    from backend.middleware.auth import require_admin
+    require_admin(current_user)
+    
+    try:
+        from backend.database import get_db_transaction
+        
+        # 检查菜品是否存在
+        dish = DishDAO.get_dish_by_id(did)
+        if not dish:
+            raise HTTPException(status_code=404, detail="菜品不存在")
+        
+        with get_db_transaction() as conn:
+            success = DishDAO.update_dish_availability(conn, did, available)
+            if not success:
+                raise HTTPException(status_code=500, detail="更新菜品状态失败")
+            
+            # 返回更新后的菜品信息
+            updated_dish = DishDAO.get_dish_by_id(did)
+            return updated_dish
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"更新菜品状态失败: {str(e)}")
 

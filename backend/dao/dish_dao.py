@@ -17,7 +17,7 @@ class DishDAO:
         """
         with get_db_cursor() as cursor:
             cursor.execute(
-                "SELECT did, dname, price FROM dishes WHERE did = %s",
+                "SELECT did, dname, price, COALESCE(available, true) FROM dishes WHERE did = %s",
                 (did,)
             )
             result = cursor.fetchone()
@@ -26,27 +26,73 @@ class DishDAO:
                 return {
                     "did": result[0],
                     "dname": result[1],
-                    "price": result[2]
+                    "price": float(result[2]) if result[2] else 0.0,  # 转换为 float，避免 Decimal 类型问题
+                    "available": result[3] if len(result) > 3 else True  # 支持 available 字段
                 }
             return None
     
     @staticmethod
-    def get_all_dishes() -> List[Dict[str, Any]]:
+    def get_all_dishes(available_only: bool = False) -> List[Dict[str, Any]]:
         """
         获取所有菜品
+        参数：available_only - 如果为True，只返回已上架的菜品
         """
         with get_db_cursor() as cursor:
-            cursor.execute("SELECT did, dname, price FROM dishes ORDER BY dname")
+            if available_only:
+                cursor.execute("SELECT did, dname, price, COALESCE(available, true) FROM dishes WHERE COALESCE(available, true) = true ORDER BY dname")
+            else:
+                cursor.execute("SELECT did, dname, price, COALESCE(available, true) FROM dishes ORDER BY dname")
             results = cursor.fetchall()
             
             return [
                 {
                     "did": row[0],
                     "dname": row[1],
-                    "price": float(row[2]) if row[2] else 0.0
+                    "price": float(row[2]) if row[2] else 0.0,
+                    "available": row[3] if len(row) > 3 else True
                 }
                 for row in results
             ]
+    
+    @staticmethod
+    def create_dish(conn, dname: str, price: float, available: bool = True, did: UUID = None) -> Dict[str, Any]:
+        """
+        创建菜品
+        参数：conn - 数据库连接（事务），dname - 菜品名称，price - 价格，available - 是否上架，did - 菜品ID（可选，如果不提供则自动生成）
+        返回：创建的菜品信息
+        """
+        from uuid import uuid4
+        
+        # 如果没有提供 did，则自动生成
+        if did is None:
+            did = uuid4()
+        
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO dishes (did, dname, price, available) VALUES (%s, %s, %s, %s)",
+                (did, dname, price, available)
+            )
+            # 返回创建的菜品信息
+            return {
+                "did": did,
+                "dname": dname,
+                "price": float(price),
+                "available": available
+            }
+    
+    @staticmethod
+    def update_dish_availability(conn, did: UUID, available: bool) -> bool:
+        """
+        更新菜品上架/下架状态
+        参数：conn - 数据库连接，did - 菜品ID，available - 是否上架
+        返回：是否更新成功
+        """
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "UPDATE dishes SET available = %s WHERE did = %s",
+                (available, did)
+            )
+            return cursor.rowcount > 0
     
     @staticmethod
     def get_dish_ingredients(did: UUID) -> List[Dict[str, Any]]:
@@ -68,24 +114,4 @@ class DishDAO:
                 }
                 for row in results
             ]
-    
-    @staticmethod
-    def create_dish(conn, did: UUID, dname: str, price: float) -> Dict[str, Any]:
-        """
-        创建菜品
-        参数：conn - 数据库连接（事务），did - 菜品ID，dname - 菜品名称，price - 价格
-        返回：创建的菜品信息
-        """
-        with conn.cursor() as cursor:
-            cursor.execute(
-                "INSERT INTO dishes (did, dname, price) VALUES (%s, %s, %s)",
-                (did, dname, price)
-            )
-        
-        # 返回创建的菜品信息
-        return {
-            "did": did,
-            "dname": dname,
-            "price": price
-        }
 

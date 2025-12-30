@@ -44,8 +44,8 @@ class PreparationService:
         today = date.today()
         end_date = today + timedelta(days=days)
         
-        # 步骤2 - 查询未来N天的订单（排除已取消的订单）
-        orders = OrderDAO.get_orders_by_date_range(today, end_date)
+        # 步骤2 - 查询未来N天的订单（只查询已确认的订单，用于备料预测）
+        orders = OrderDAO.get_orders_by_date_range(today, end_date, status_filter='confirmed')
         
         # 食材需求字典：{iid: {"iname": "...", "required_g": 0.0}}
         ingredient_requirements = {}

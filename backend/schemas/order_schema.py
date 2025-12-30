@@ -5,7 +5,7 @@
 """
 from pydantic import BaseModel, Field
 from typing import List, Optional
-from datetime import date, time
+from datetime import date, datetime
 from uuid import UUID
 
 
@@ -18,11 +18,11 @@ class OrderItemCreate(BaseModel):
 
 class OrderItemResponse(BaseModel):
     """订单项响应模型"""
-    o_dno: UUID
     oid: UUID
     did: UUID
     qty: int
     note: Optional[str] = None
+    unit_price: float  # 单价
     
     class Config:
         from_attributes = True
@@ -32,11 +32,15 @@ class OrderCreate(BaseModel):
     """创建订单的请求模型"""
     uid: UUID = Field(..., description="用户ID")
     odate: date = Field(..., description="订单日期")
-    otime: time = Field(..., description="订单时间")
+    meal_slot: str = Field(..., description="餐次：'lunch' 或 'dinner'")
     items: List[OrderItemCreate] = Field(..., min_items=1, description="订单项列表")
     
-    # TODO: 可以添加自定义验证器
-    # 例如：验证日期不能是过去的日期
+    @classmethod
+    def validate_meal_slot(cls, v):
+        """验证餐次字段"""
+        if v not in ['lunch', 'dinner']:
+            raise ValueError("meal_slot必须是'lunch'或'dinner'")
+        return v
 
 
 class OrderResponse(BaseModel):
@@ -44,10 +48,10 @@ class OrderResponse(BaseModel):
     oid: UUID
     uid: UUID
     odate: date
-    otime: time
+    meal_slot: str  # 'lunch' 或 'dinner'
     status: str
-    orders_version: int
     pickup_qr: Optional[UUID]
+    created_at: Optional[datetime] = None
     items: Optional[List[OrderItemResponse]] = None  # 订单项列表（可选）
     total_price: Optional[float] = None  # 订单总价（可选）
     
