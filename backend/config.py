@@ -36,7 +36,6 @@ def get_db_connection_string() -> str:
     生成数据库连接字符串
     格式：postgresql://用户名:密码@主机:端口/数据库名
     """
-    # TODO: 根据settings中的配置，拼接连接字符串
     # 提示：使用f-string格式化
     return f"postgresql://{settings.DB_USER}:{settings.DB_PASSWORD}@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
 

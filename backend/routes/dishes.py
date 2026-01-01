@@ -68,7 +68,31 @@ async def create_dish(
         
         with get_db_transaction() as conn:
             # 创建菜品（如果没有提供 did，会自动生成）
-            created_dish = DishDAO.create_dish(conn, dish.dname, dish.price, available=True, did=dish.did)
+            # 如果提交了食材列表，则校验并准备payload，否则允许空
+            ingredients_payload = None
+            if dish.ingredients:
+                from backend.dao.ingredient_dao import IngredientDAO
+                ingredients_payload = []
+                for portion in dish.ingredients:
+                    # weight 允许为None -> 跳过该行
+                    if portion.weight is None:
+                        continue
+                    ing = IngredientDAO.get_ingredient_by_id(portion.iid)
+                    if not ing:
+                        raise HTTPException(status_code=400, detail=f"食材不存在: {portion.iid}")
+                    ingredients_payload.append({"iid": portion.iid, "weight": float(portion.weight)})
+                # 若全部被跳过导致空列表，则仍记为None
+                if not ingredients_payload:
+                    ingredients_payload = None
+
+            created_dish = DishDAO.create_dish(
+                conn,
+                dish.dname,
+                dish.price,
+                ingredients=ingredients_payload,
+                available=True,
+                did=dish.did
+            )
             return created_dish
     except HTTPException:
         raise

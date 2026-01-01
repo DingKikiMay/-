@@ -65,6 +65,38 @@
         </div>
       </div>
 
+      <!-- 取餐二维码 -->
+      <div v-if="order.status === 'confirmed' || order.status === 'served'" class="bg-white rounded-lg shadow-md p-6 mb-6">
+        <h3 class="text-xl font-semibold mb-4">取餐二维码</h3>
+        <div class="flex flex-col items-center">
+          <div v-if="qrLoading" class="py-8">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+            <p class="mt-2 text-gray-600">加载二维码中...</p>
+          </div>
+          <div v-else-if="qrError" class="py-4">
+            <p class="text-red-600 mb-2">{{ qrError }}</p>
+            <button
+              @click="loadQRCode"
+              class="px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700"
+            >
+              重试
+            </button>
+          </div>
+          <div v-else-if="qrCode" class="flex flex-col items-center">
+            <img :src="`data:image/png;base64,${qrCode}`" alt="取餐二维码" class="border-2 border-gray-300 rounded-lg p-4 mb-4 max-w-xs">
+            <p class="text-sm text-gray-600 text-center">请向食堂工作人员出示此二维码完成取餐</p>
+          </div>
+          <div v-else class="py-4">
+            <button
+              @click="loadQRCode"
+              class="px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700"
+            >
+              加载二维码
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- 营养分析 -->
       <div class="bg-white rounded-lg shadow-md p-6 mb-6">
         <div class="flex justify-between items-center mb-4">
@@ -158,13 +190,16 @@ const dishes = ref([])
 const loading = ref(false)
 const nutritionLoading = ref(false)
 const error = ref('')
+const qrCode = ref('')
+const qrLoading = ref(false)
+const qrError = ref('')
 
 const loadOrder = async () => {
   const orderId = oid.value
   if (!orderId) {
     error.value = '订单ID无效'
     loading.value = false
-    return
+    return Promise.resolve()
   }
   
   loading.value = true
@@ -233,6 +268,34 @@ const loadNutrition = async () => {
   }
 }
 
+const loadQRCode = async () => {
+  if (!order.value || (order.value.status !== 'confirmed' && order.value.status !== 'served')) {
+    return
+  }
+  
+  qrLoading.value = true
+  qrError.value = ''
+  qrCode.value = ''
+  
+  try {
+    const orderId = oid.value
+    console.log('加载二维码，订单ID:', orderId)
+    const response = await orderAPI.getQRCode(orderId)
+    console.log('二维码响应:', response.data)
+    if (response.data && response.data.qr_code) {
+      qrCode.value = response.data.qr_code
+    } else {
+      throw new Error('二维码数据为空')
+    }
+  } catch (err) {
+    console.error('加载二维码失败:', err)
+    console.error('错误详情:', err.response)
+    qrError.value = err.response?.data?.detail || err.message || '加载二维码失败'
+  } finally {
+    qrLoading.value = false
+  }
+}
+
 const getDishName = (did) => {
   const dish = dishes.value.find(d => d.did === did)
   return dish ? dish.dname : '未知菜品'
@@ -288,7 +351,12 @@ onMounted(() => {
     return
   }
   console.log('订单详情页加载，订单ID:', orderId)
-  loadOrder()
+  loadOrder().then(() => {
+    // 如果订单已确认或已完成，自动加载二维码
+    if (order.value && (order.value.status === 'confirmed' || order.value.status === 'served')) {
+      loadQRCode()
+    }
+  })
 })
 </script>
 

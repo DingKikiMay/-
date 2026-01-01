@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 # 导入数据库模块以注册 UUID 适配器
 import backend.database
 from backend.database import init_db_pool, close_db_pool
-from backend.routes import users, dishes, orders, nutrition, auth
+from backend.routes import users, dishes, orders, nutrition, auth, ingredients
 
 # 创建FastAPI应用实例
 app = FastAPI(
@@ -49,6 +49,7 @@ app.include_router(users.router, prefix="/api/users", tags=["用户"])
 app.include_router(dishes.router, prefix="/api/dishes", tags=["菜品"])
 app.include_router(orders.router, prefix="/api/orders", tags=["订单"])
 app.include_router(nutrition.router, prefix="/api/nutrition", tags=["营养分析"])
+app.include_router(ingredients.router, prefix="/api/ingredients", tags=["食材"])
 
 
 # 根路径，用于健康检查

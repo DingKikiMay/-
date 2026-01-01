@@ -55,7 +55,7 @@ class DishDAO:
             ]
     
     @staticmethod
-    def create_dish(conn, dname: str, price: float, available: bool = True, did: UUID = None) -> Dict[str, Any]:
+    def create_dish(conn, dname: str, price: float, ingredients: list | None = None, available: bool = True, did: UUID = None) -> Dict[str, Any]:
         """
         创建菜品
         参数：conn - 数据库连接（事务），dname - 菜品名称，price - 价格，available - 是否上架，did - 菜品ID（可选，如果不提供则自动生成）
@@ -72,6 +72,13 @@ class DishDAO:
                 "INSERT INTO dishes (did, dname, price, available) VALUES (%s, %s, %s, %s)",
                 (did, dname, price, available)
             )
+            # 如果提供了食材列表，则同时插入 dishes_ingredients
+            if ingredients:
+                for portion in ingredients:
+                    cursor.execute(
+                    "INSERT INTO dishes_ingredients (did, iid, weight) VALUES (%s, %s, %s)",
+                    (did, portion["iid"], portion["weight"])
+                )
             # 返回创建的菜品信息
             return {
                 "did": did,

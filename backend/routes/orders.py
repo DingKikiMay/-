@@ -162,3 +162,44 @@ async def get_all_orders(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取订单列表失败: {str(e)}")
 
+
+@router.get("/{oid}/qr-code")
+async def get_order_qr_code(
+    oid: UUID,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    获取订单的取餐二维码
+    GET /api/orders/{oid}/qr-code
+    需要认证，学生只能查看自己的订单二维码
+    """
+    try:
+        order = OrderService.get_order_detail(oid)
+        # 学生只能查看自己的订单二维码
+        if current_user["role"] == "student" and str(order["uid"]) != str(current_user["uid"]):
+            raise HTTPException(status_code=403, detail="只能查看自己的订单二维码")
+        
+        # 检查订单是否已确认或已完成
+        if order["status"] not in ["confirmed", "served"]:
+            raise HTTPException(status_code=400, detail="订单尚未确认，无法生成二维码")
+        
+        # 检查是否有二维码
+        if not order.get("pickup_qr"):
+            raise HTTPException(status_code=404, detail="订单二维码不存在")
+        
+        # 生成二维码图片（base64编码）
+        from backend.utils.qr_generator import generate_qr_code
+        qr_image_base64 = generate_qr_code(order["pickup_qr"])
+        
+        return {
+            "qr_code": qr_image_base64,
+            "order_id": str(oid),
+            "status": order["status"]
+        }
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"生成二维码失败: {str(e)}")
+

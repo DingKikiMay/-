@@ -74,13 +74,7 @@ class OrderService:
                     note=item.get('note')
                 )
             
-            # 步骤5 - 生成二维码
-            # 使用UUID作为二维码标识存储到数据库
-            # 实际应用中可以使用generate_qr_code(oid)生成base64编码的图片
-            qr_code_uuid = uuid4()
-            
-            # 步骤6 - 更新订单的二维码字段（使用同一事务连接）
-            OrderDAO.update_pickup_qr(conn, oid, qr_code_uuid)
+            # 注意：二维码在订单确认时生成，不在创建时生成
             
             # 返回完整订单信息（事务内查询，使用同一连接，避免额外连接）
             order = OrderDAO.get_order_by_id(oid, conn)
@@ -116,6 +110,7 @@ class OrderService:
     def update_order_status(oid: UUID, new_status: str) -> bool:
         """
         更新订单状态
+        当订单被确认时，生成二维码（如果还没有）
         """
         # 事务管理
         with get_db_transaction() as conn:
@@ -135,6 +130,11 @@ class OrderService:
             current_status = order['status']
             if new_status not in valid_transitions.get(current_status, []):
                 raise ValueError(f"不能从 {current_status} 状态转换到 {new_status}")
+            
+            # 如果订单被确认为confirmed，且还没有二维码，则生成二维码
+            if new_status == 'confirmed' and not order.get('pickup_qr'):
+                qr_code_uuid = uuid4()
+                OrderDAO.update_pickup_qr(conn, oid, qr_code_uuid)
             
             # 更新订单状态
             success = OrderDAO.update_order_status(conn, oid, new_status)

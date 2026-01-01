@@ -627,3 +627,86 @@ with get_db_transaction() as conn:
 **文档创建时间**：2024年
 **最后更新**：2024年
 
+---
+
+## Bug 6: Dishes页面运行时编译器缺失导致空白（Vue runtime compilation not supported） {#bug6}
+
+### 🔴 问题描述
+在 `frontend/src/views/Dishes.vue` 中使用 `defineComponent({ template: `...` })`（字符串模板）定义 `DishCard` 后，页面渲染失败，控制台提示：
+- `Component provided template option but runtime compilation is not supported in this build of Vue.`
+
+### 🔍 问题原因
+Vite 默认使用 Vue 的 runtime-only 版本，不支持运行时编译字符串模板。
+
+### ✅ 解决方案
+在 `frontend/vite.config.js` 添加别名，使用含编译器版本：
+```js
+resolve: {
+  alias: {
+    vue: 'vue/dist/vue.esm-bundler.js'
+  }
+},
+```
+并重启前端开发服务器。
+
+### 📝 修复效果
+字符串模板组件可正常渲染，页面不再空白。
+
+---
+
+## Bug 7: Dishes页面“添加菜品”按钮无反应（方法/状态未定义） {#bug7}
+
+### 🔴 问题描述
+点击“+ 添加菜品”按钮无任何反应，控制台出现：
+- `Property "showCreateForm" was accessed during render but is not defined on instance.`
+
+### 🔍 问题原因
+`showCreateForm` 等弹窗相关的 `ref` 未在 `<script setup>` 声明；或 `openCreateForm` 等方法不存在，导致事件无法触发。
+
+### ✅ 解决方案
+在 `Dishes.vue` 中补齐：
+- `showCreateForm/creating/message/messageType/newDish/ingredientRows/ingredientOptions`
+- `openCreateForm/closeCreateForm/addIngredientRow/removeIngredientRow/submitCreate/showMsg`
+
+### 📝 修复效果
+点击按钮可弹出创建表单并执行创建逻辑。
+
+---
+
+## Bug 8: 管理员/学生角色异步加载导致首次拉取菜品为空 {#bug8}
+
+### 🔴 问题描述
+刷新页面后，首次加载菜品列表为空，但再次刷新或操作后才出现数据。
+
+### 🔍 问题原因
+`isAdmin` 依赖 Pinia 中的 `authStore.user`，其初始化可能晚于 `onMounted(loadDishes)`；首次请求带错 `available_only` 参数，导致返回空。
+
+### ✅ 解决方案
+监听 `isAdmin` 变化并重新拉取：
+```js
+watch(isAdmin, () => {
+  loadDishes()
+})
+```
+
+### 📝 修复效果
+角色信息加载完成后自动刷新列表，避免首次空白。
+
+---
+
+## Bug 9: 认证信息缺失/Token未携带导致接口返回401 {#bug9}
+
+### 🔴 问题描述
+调用 `/api/dishes/` 或 `/api/ingredients/` 时出现：
+- `{"detail":"未提供认证信息"}`
+
+### 🔍 问题原因
+本地 `access_token` 不存在/过期，或 axios 请求拦截器未将 `Authorization: Bearer <token>` 注入请求头。
+
+### ✅ 解决方案
+1. 重新登录获取 token；
+2. 确认 `frontend/src/api/api.js` 请求拦截器正确读取 `localStorage.getItem('access_token')` 并设置请求头。
+
+### 📝 修复效果
+接口可正常访问，页面数据可加载。
+
